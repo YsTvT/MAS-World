@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mas-world"
-version = "0.1.0"
+version = "0.2.0"
 description = "Single-agent and multi-agent construction in a shared Minecraft world"
 readme = "README.md"
 license = "Apache-2.0"
@@ -19,6 +19,7 @@ Data = "https://huggingface.co/datasets/YsTuT/MAS-World"
 
 [project.optional-dependencies]
 data = ["pyarrow>=17,<28"]
+reference = ["pyarrow>=17,<28","tokenizers==0.22.2"]
 dev = ["pytest>=8,<10", "ruff>=0.12,<1", "build>=1,<2", "pytest-cov>=5,<8", "mypy>=1.15,<3"]
 
 [project.scripts]
@@ -33,7 +34,7 @@ include-package-data = false
 packages = ["masworld"]
 
 [tool.setuptools.package-data]
-masworld = ["bridge/*.cjs", "bridge/package*.json"]
+masworld = ["bridge/*.cjs", "bridge/package*.json", "assets/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

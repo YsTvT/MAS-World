@@ -28,5 +28,6 @@ results/
 *.tar.gz
 *.zip
 world/
+start-*.json
 server.properties
 eula.txt
