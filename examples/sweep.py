@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from masworld import __version__
-from masworld.cli import execute, parser, rescore, resolve_budget, summarize
+from masworld.cli import execute, parser, plan_reference, rescore, resolve_budget, summarize
 from masworld.data import REVISION, load_task
 
 
@@ -35,7 +35,10 @@ def main(argv=None):
     if opts.task != "demo" or opts.out or opts.match or not opts.model:
         p.error("Specify --model. Use the range, --root and --references to select tasks and paths")
     if args.references and (
-        opts.agents not in (4, 8) or opts.seconds is not None or opts.rounds is not None
+        opts.agents not in (4, 8)
+        or opts.seconds is not None
+        or opts.rounds is not None
+        or opts.paper_budget is not None
     ):
         p.error("Use --references only with 4/8 builders and no other task budget")
     kind = opts.world or "minecraft"
@@ -59,12 +62,19 @@ def main(argv=None):
                 "episode_id": str(i),
                 "world": kind,
                 "builders": opts.agents,
-                "communication": not opts.no_messages,
+                "communication": not opts.no_messages and not opts.joint,
+                "controller": "joint" if opts.joint else opts.cmd,
+                "transport": opts.transport,
                 "model": opts.model,
                 "max_tokens": opts.max_tokens,
                 "budget": vars(budget),
+                "paper_budget": plan_reference(opts, task),
                 "regime": budget.regime,
             }
+            if kind == "minecraft" and prior.get("environment", {}).get("world_source") != (
+                "snapshot" if opts.snapshot else "seed"
+            ):
+                raise ValueError(f"Existing world differs at {folder}. Use a new --root")
             if any(prior.get(k) != v for k, v in checks.items()):
                 raise ValueError(f"Existing condition differs at {folder}. Use a new --root")
             rescore(folder, opts.data)
