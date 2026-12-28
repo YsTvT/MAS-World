@@ -33,13 +33,13 @@ async function join (port, name) {
   bot.on('end', () => { if (!closing) failure = name + ' disconnected' })
   bot.on('kicked', () => { failure = name + ' was disconnected by the server' })
   bot.on('error', err => { failure = name + ': ' + err.message })
-  if (name !== 'MWChecker') bot.loadPlugin(pathfinder)
+  if (name !== 'build_judge') bot.loadPlugin(pathfinder)
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Spawn timeout for ' + name)), 25000)
     bot.once('spawn', () => { clearTimeout(timer); resolve() })
     bot.once('end', () => { clearTimeout(timer); reject(new Error(failure || 'Spawn failed')) })
   })
-  if (name !== 'MWChecker') {
+  if (name !== 'build_judge') {
     const moves = new Movements(bot)
     moves.canDig = false
     moves.allow1by1towers = false
@@ -204,7 +204,7 @@ async function act (bot, a) {
       if (pos.x < -76 || pos.x > 16 || pos.z < -32 || pos.z > 32 || pos.y < 103 || pos.y > 174) {
         throw new Error('Outside build site')
       }
-      await bot.pathfinder.goto(new goals.GoalNear(pos.x, pos.y, pos.z, 1))
+      await bot.pathfinder.goto(new goals.GoalNear(pos.x, pos.y, pos.z, 3))
       return { ok: true, message: 'Navigation finished', position: coord(bot.entity.position.floored()) }
     }
     case 'place': return place(bot, a, pos)
@@ -263,17 +263,57 @@ async function dispatch (req) {
   switch (req.op) {
     case 'registry':
       return Object.fromEntries(registry.itemsArray.map(x => [x.name, x.stackSize]))
+    case 'blocks': return registry.blocksArray.map(x => x.name)
     case 'connect':
       if (!Number.isInteger(req.port) || req.port < 1 || req.port > 65535) throw new Error('Bad port')
-      observer = await join(req.port, 'MWChecker')
+      observer = await join(req.port, 'build_judge')
       observer.on('blockUpdate', (_, block) => {
         if (block && block.position.y >= 103) changes.add(block.position.toString())
       })
       for (const name of req.team) builders.set(name, await join(req.port, name))
       return true
+    case 'start': {
+      for (const [i, bot] of [...builders.values()].entries()) {
+        const selected = req.selected[i]
+        if (!Number.isInteger(selected) || selected < 0 || selected > 8) throw new Error('Bad hotbar')
+        if (bot.quickBarSlot !== selected) bot.setQuickBarSlot(selected)
+      }
+      await sleep(120)
+      const slots = [...builders.values()].map(bot => ({
+        selected: bot.quickBarSlot,
+        slots: bot.inventory.slots.slice(9, 45).map(s => s ? [s.name, s.count] : null)
+      }))
+      const blocks = req.probes.map(p => {
+        const b = observer.blockAt(new Vec3(...p), false)
+        return b ? (air.has(b.name) ? 'air' : b.name) : null
+      })
+      const survival = [...builders.values()].every(bot => bot.game.gameMode === 'survival')
+      return { slots, blocks, survival }
+    }
+    case 'clearChanges': changes.clear(); return true
     case 'changed': return changes.size
     case 'observe':
       return Object.fromEntries([...builders].map(([name, bot]) => [name, observe(bot)]))
+    case 'local': {
+      if (!Array.isArray(req.positions) || req.positions.length > 32) throw new Error('Bad local readback')
+      const stamp = Date.now() / 1000
+      return Object.fromEntries([...builders].map(([name, bot]) => {
+        const blocks = req.positions.map(position => {
+          if (!Array.isArray(position) || position.length !== 3 || !position.every(Number.isInteger)) {
+            throw new Error('Invalid block position')
+          }
+          const at = new Vec3(...position)
+          if (bot.entity.position.distanceTo(at) > 6) {
+            return { position, loaded: false, reason: 'outside_local_radius_6' }
+          }
+          const block = bot.blockAt(at, false)
+          if (!block) return { position, loaded: false }
+          const props = block.getProperties()
+          return { position, loaded: true, name: block.name, facing: props.facing ?? null, axis: props.axis ?? null }
+        })
+        return [name, { source: 'live_mineflayer.blockAt', observed_at: stamp, blocks }]
+      }))
+    }
     case 'act':
       try {
         const result = await act(builders.get(req.actor), req.action)
