@@ -1,0 +1,10 @@
+MAS-World
+
+The block codec and evaluation summary adapt the project's Apache-2.0
+MASbench sources. The policy, resource split and independent builder
+protocol incorporate subsequent MAS-World experiments.
+
+The code license covers this repository. Dataset terms and third-party
+software licenses are separate. Minecraft is a trademark of Mojang Synergies
+AB. This independent research project is not an official Minecraft product
+and is not approved by or associated with Mojang or Microsoft.
