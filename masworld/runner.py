@@ -1,4 +1,4 @@
-"""One sensor barrier per round, concurrent independent decisions, ordered actions."""
+"""One observation per role and round, independent or joint decisions, ordered actions."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from math import isfinite
 from pathlib import Path
 
 from . import __version__
-from .actions import Decision, parse
-from .codec import canonical
+from .actions import Decision, parse, split_joint
+from .codec import canonical, fingerprint
 from .data import REVISION
 from .policies import ProviderTimeout, prompt
 from .scoring import Checker
@@ -57,6 +57,7 @@ def matched_budget(
     max_tokens=None,
     max_calls=None,
     timeout=600,
+    world_source=None,
 ) -> Budget:
     """Reproduce completed team rounds, retaining the reference condition for aggregation."""
     report = json.loads((path / "result.json" if path.is_dir() else path).read_text())
@@ -66,6 +67,9 @@ def matched_budget(
         "seed": task.seed,
         "task_id": task.task_id,
         "builders": 2,
+        "controller": "mas",
+        "transport": "standard",
+        "paper_budget": None,
         "version": __version__,
         "communication": communication,
         "max_tokens": max_tokens,
@@ -75,6 +79,8 @@ def matched_budget(
     }.items():
         if report.get(key) != expected:
             raise ValueError(f"Reference mismatch: {key}")
+    if world_source and report.get("environment", {}).get("world_source") != world_source:
+        raise ValueError("Reference mismatch: starting world")
     n = report["rounds"]
     prior = Budget(**report["budget"])
     if (
@@ -102,6 +108,16 @@ def write_json(path: Path, value) -> None:
     temp.replace(path)
 
 
+def observation_record(task: Task, world) -> dict:
+    blocks = world.initial_records()
+    return {
+        "goal_sha256": task.signature,
+        "world_source": world.receipt["world_source"],
+        "blocks_sha256": fingerprint(blocks),
+        "blocks": blocks,
+    }
+
+
 def run(
     task: Task,
     world,
@@ -115,13 +131,17 @@ def run(
 ) -> dict:
     """Run exactly one episode in a fresh directory. Never turn infrastructure failures into zeros."""
     team = world.team
-    communication = bool(communication and len(team) > 1)
-    if budget.max_calls is not None and budget.max_calls < len(team):
+    joint = getattr(policy, "joint", False)
+    if joint and (len(team) != 2 or budget.reference is not None):
+        raise ValueError("Joint control requires exactly two builders and a standalone budget")
+    calls = 1 if joint else len(team)
+    communication = bool(communication and len(team) > 1 and not joint)
+    if budget.max_calls is not None and budget.max_calls < calls:
         raise ValueError("Call limit must cover at least one whole team round")
     if (
         budget.rounds is not None
         and budget.max_calls is not None
-        and budget.max_calls < len(team) * budget.rounds
+        and budget.max_calls < calls * budget.rounds
     ):
         raise ValueError("A fixed round budget requires enough calls to complete every round")
     checker = Checker(task)
@@ -131,9 +151,11 @@ def run(
         "version": __version__,
         "data_revision": REVISION if task.task_id != "demo" else None,
         "world": world.kind,
+        "paper_budget": getattr(world, "reference", None),
+        "transport": getattr(policy, "transport", "standard"),
         "builders": len(team),
         "communication": communication,
-        "controller": "sas" if len(team) == 1 else "mas",
+        "controller": "sas" if len(team) == 1 else ("joint" if joint else "mas"),
         "model": policy.name,
         "max_tokens": getattr(policy, "max_tokens", None),
         "budget": vars(budget),
@@ -148,12 +170,21 @@ def run(
         "tokens": {},
         "usage_reports": 0,
     }
+    if getattr(policy, "receipt", None):
+        result["policy"] = policy.receipt
     folder.mkdir(parents=True, exist_ok=False, mode=0o700)
     target = folder / "result.json"
     write_json(target, result)
     try:
         with world, (folder / "trace.jsonl").open("x", encoding="utf-8") as trace:
             result["unavailable_blocks"] = world.resources.get("unavailable", {})
+            if getattr(world, "receipt", None):
+                result["environment"] = world.receipt
+                result["initial_checks"] = checker.score(world.initial)
+                initial = observation_record(task, world)
+                result["initial_sha256"] = initial["blocks_sha256"]
+                write_json(folder / "initial_world.json", initial)
+                write_json(target, result)
             reason = _play(
                 task,
                 world,
@@ -168,9 +199,9 @@ def run(
             )
             final = world.read()
             scores = checker.score(final)
-            write_json(
-                folder / "world.json", {"goal_sha256": task.signature, "blocks": records(final)}
-            )
+            terminal = records(final)
+            result["terminal_sha256"] = fingerprint(terminal)
+            write_json(folder / "world.json", {"goal_sha256": task.signature, "blocks": terminal})
         result.update(
             evaluation_status="evaluated",
             checks=scores,
@@ -191,6 +222,9 @@ def _play(task, world, policy, budget, result, trace, communication, trace_promp
     private: dict[str, dict] = {n: {} for n in team}
     messages: dict[str, list[dict]] = {n: [] for n in team}
     pages = {n: 0 for n in team}
+    offsets = dict(pages)
+    joint = result["controller"] == "joint"
+    callers = team[:1] if joint else team
     last: dict[str, dict] = {}
     tokens: Counter[str] = Counter()
     start = clock()
@@ -216,11 +250,25 @@ def _play(task, world, policy, budget, result, trace, communication, trace_promp
         trace.write(canonical(event) + "\n")
         trace.flush()
 
-    with ThreadPoolExecutor(max_workers=len(team)) as pool:
+    def parse_for(raw, name):
+        decision = parse(
+            raw,
+            name,
+            team,
+            len(task.pages),
+            communication,
+            role_wrapper=getattr(policy, "role_wrapper", False),
+        )
+        action = decision.action
+        if "target_page" in action or "target_offset" in action:
+            task.window(action.get("target_page", pages[name]), action.get("target_offset", 0), 1)
+        return decision
+
+    with ThreadPoolExecutor(max_workers=len(callers)) as pool:
         for number in range(1, limit + 1):
             if timed_out():
                 return finish("deadline")
-            if budget.max_calls is not None and result["calls"] + len(team) > budget.max_calls:
+            if budget.max_calls is not None and result["calls"] + len(callers) > budget.max_calls:
                 return finish("call_limit")
             observations = world.observe()
             remaining = time_left()
@@ -247,24 +295,37 @@ def _play(task, world, policy, budget, result, trace, communication, trace_promp
                         "self": n,
                         "private_memory": private[n],
                         "inbox": messages[n],
-                        "blueprint": {
-                            "page": pages[n],
-                            "count": len(task.pages),
-                            "groups": task.pages[pages[n]],
-                        },
+                        "blueprint": task.window(pages[n], offsets[n]),
                     }
                 )
                 for n in team
             }
+            if joint:
+                states[team[0]]["roles"] = {
+                    f"agent_{i}": {
+                        "name": name,
+                        "blueprint": states[name]["blueprint"],
+                        "memory": states[name]["private_memory"],
+                    }
+                    for i, name in enumerate(team)
+                }
+            if hasattr(policy, "prepare"):
+                policy.prepare(task, world, states)
             remaining = time_left()
             if remaining == 0:
                 return finish("deadline")
             timeout = budget.timeout if remaining is None else min(budget.timeout, remaining)
-            pending = {n: pool.submit(decide, states[n], timeout) for n in team}
-            result["calls"] += len(team)
-            event: dict = {"round": number, "agents": {}, "complete": False}
+            pending = {n: pool.submit(decide, states[n], timeout) for n in callers}
+            result["calls"] += len(callers)
+            event: dict = {
+                "round": number,
+                "agents": {
+                    n: {"page": pages[n], "offset": offsets[n], "inbox": messages[n]} for n in team
+                },
+                "complete": False,
+            }
             choices: dict[str, Decision] = {}
-            for n in team:
+            for n in callers:
                 try:
                     reply, elapsed = pending[n].result()
                 except ProviderTimeout:
@@ -276,26 +337,33 @@ def _play(task, world, policy, budget, result, trace, communication, trace_promp
                 tokens.update(reply.tokens)
                 result["tokens"] = dict(tokens)
                 result["usage_reports"] += int(bool(reply.tokens))
-                row = {
-                    "page": pages[n],
-                    "inbox": messages[n],
-                    "call_seconds": elapsed,
-                    "usage": reply.tokens,
-                }
+                # A joint response is one billable call, even if either action is invalid.
+                call = event.setdefault("joint_call", {}) if joint else event["agents"][n]
+                call.update(call_seconds=elapsed, usage=reply.tokens)
+                if hasattr(policy, "audit"):
+                    call.update(policy.audit(n))
                 if trace_prompts:
-                    row.update(
-                        input=prompt(states[n]),
+                    call.update(
+                        input=reply.messages or prompt(states[n]),
                         completion=reply.text.encode("utf-8", "replace").decode(),
                     )
+                names = team if joint else (n,)
                 try:
-                    parsed = parse(reply.text, n, team, len(task.pages), communication)
+                    if reply.rejection:
+                        raise ValueError(reply.rejection)
+                    replies = split_joint(reply.text) if joint else (reply.text,)
+                    decisions = {
+                        actor: parse_for(raw, actor)
+                        for actor, raw in zip(names, replies, strict=True)
+                    }
                 except ValueError as error:
-                    result["invalid_actions"] += 1
-                    row.update(action=None, rejection=str(error))
+                    result["invalid_actions"] += len(names)
+                    for actor in names:
+                        event["agents"][actor].update(action=None, rejection=str(error))
                 else:
-                    choices[n] = parsed
-                    row.update(action=parsed.action, message=parsed.message)
-                event["agents"][n] = row
+                    choices.update(decisions)
+                    for actor, parsed in decisions.items():
+                        event["agents"][actor].update(action=parsed.action, message=parsed.message)
             new_messages: dict[str, list[dict]] = {n: [] for n in team}
             last = {}
             for n in team:
@@ -308,7 +376,12 @@ def _play(task, world, policy, budget, result, trace, communication, trace_promp
                     outcome = {"ok": False, "message": row["rejection"]}
                 else:
                     if choice.memory is not None:
-                        private[n] = choice.memory
+                        if getattr(policy, "incremental_memory", False):
+                            private[n].update(choice.memory)
+                            if len(team) == 1:
+                                private[n].pop("role_agreement", None)
+                        else:
+                            private[n] = choice.memory
                     if choice.message:
                         result["messages"] += 1
                         recipient = (
@@ -320,8 +393,9 @@ def _play(task, world, policy, budget, result, trace, communication, trace_promp
                             if peer != n and recipient in (None, peer):
                                 new_messages[peer].append({"from": n, "text": choice.message})
                     action = choice.action
-                    if "target_page" in action:
-                        pages[n] = action["target_page"]
+                    if "target_page" in action or "target_offset" in action:
+                        pages[n] = action.get("target_page", pages[n])
+                        offsets[n] = action.get("target_offset", 0)
                     outcome = world.act(n, action)
                     result["dispatched"] += 1
                 row["result"] = outcome

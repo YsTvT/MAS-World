@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from statistics import mean
-
 from .codec import IGNORED_NAMES
 from .tasks import AIR, Pos, Task, World
 
 # name, depth axis, direction of the observer relative to the build
-VIEWS = (("top", 1, 1), ("east", 0, 1), ("west", 0, -1), ("south", 2, 1), ("north", 2, -1))
+# Preserve the native summation order as well as the directions.
+VIEWS = (("east", 0, 1), ("north", 2, -1), ("south", 2, 1), ("west", 0, -1), ("top", 1, 1))
 
 
 def project(cells: World, task: Task, axis: int, sign: int) -> dict[tuple[int, int], Pos]:
@@ -47,7 +46,7 @@ class Checker:
             per_view[key] = hits / len(goal)
         return {
             "block_hit_rate": correct / len(self.task.targets),
-            "view_hit_rate": mean(per_view.values()),
+            "view_hit_rate": sum(per_view.values()) / len(per_view),
             "matched_blocks": correct,
             "scored_blocks": len(self.task.targets),
             "views": per_view,

@@ -115,6 +115,39 @@ class Task:
             raise ValueError("Goal encoding changed the target")
         return chunks
 
+    def window(self, page: int, offset: int = 0, length: int | None = None) -> dict:
+        """One cursor unit is one xyz entry or one complete, inclusive x-run."""
+        if type(page) is not int or not 0 <= page < len(self.pages):
+            raise ValueError("Invalid target_page")
+        groups = self.pages[page]
+        count = sum(len(g.get("xyz", g.get("x_runs", []))) for g in groups)
+        if type(offset) is not int or not 0 <= offset < count:
+            raise ValueError("Invalid target_offset")
+        if length is not None and (type(length) is not int or length < 1):
+            raise ValueError("Window size must be positive")
+        end = count if length is None else min(count, offset + length)
+        index = 0
+        selected = []
+        for group in groups:
+            mode = "xyz" if "xyz" in group else "x_runs"
+            entries = group[mode]
+            left = max(0, offset - index)
+            right = min(len(entries), end - index)
+            if left < right:
+                selected.append({**group, mode: entries[left:right]})
+            index += len(entries)
+            if index >= end:
+                break
+        return {
+            "page": page,
+            "count": len(self.pages),
+            "page_atom_count": count,
+            "window_start": offset,
+            "window_end": end,
+            "has_more": end < count,
+            "groups": selected,
+        }
+
     def describe(self) -> dict:
         return {
             "task_id": self.task_id,

@@ -1,3 +1,3 @@
-"""MAS-World: one task, one shared world, one independent policy per builder."""
+"""MAS-World: one task, one shared world, independent or joint decisions."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

@@ -17,8 +17,9 @@ Use local readback to verify placement. A successful tool call alone is not proo
 A page is a data partition. xyz entries are [x,y,z]. Each x_runs entry [y,z,x0,x1]
 covers all x from x0 through x1 inclusive. A means any facing, N/E/S/W are directions,
 and x/y/z are axes. To see another page use {"type":"observe","target_page":1} (zero-based).
+An optional observe.target_offset selects the first xyz or x-run entry on that page.
 Return one flat JSON object. Choose a type and give the specified fields:
-observe (optional target_page); move or break (x,y,z); place (x,y,z,item_name,facing);
+observe (optional target_page,target_offset,item_name,radius,item_num); move or break (x,y,z); place (x,y,z,item_name,facing);
 withdraw or deposit (item_name,item_count at a nearby chest); craft (item_name,count);
 inspect_container (item_name: inventory or chest, optional position [x,y,z]);
 equip (item_name,slot: hand/head/torso/legs/feet); use_item_on_block (item_name,x,y,z);
@@ -33,6 +34,8 @@ Do not output prose, commands, joint actions or another player's actions."""
 class Reply:
     text: str
     tokens: dict = field(default_factory=dict)
+    messages: list[dict] | None = None
+    rejection: str | None = None
 
 
 class ProviderError(RuntimeError):
@@ -68,8 +71,58 @@ def prompt(state: dict) -> list[dict]:
     return [{"role": "system", "content": guide}, {"role": "user", "content": canonical(state)}]
 
 
+def read_stream(response) -> dict:
+    """Consume only final content from a single text stream. Drop hidden reasoning."""
+    parts: list[str] = []
+    finish = None
+    usage = {}
+    nbytes = 0
+    for line in response:
+        nbytes += len(line)
+        if nbytes > 8 * 1024 * 1024:
+            raise ProviderError("Stream is too large")
+        line = line.strip()
+        if not line or line.startswith(b":"):
+            continue
+        if not line.startswith(b"data:"):
+            raise ProviderError("Expected a chat completion stream")
+        data = line[5:].strip()
+        if data == b"[DONE]":
+            break
+        frame = json.loads(data)
+        if not isinstance(frame, dict) or frame.get("error"):
+            raise ProviderError("Chat provider reported a stream error")
+        if frame.get("usage"):
+            usage = frame["usage"]
+        choices = frame.get("choices", [])
+        if not choices:
+            continue
+        if len(choices) != 1 or not isinstance(choices[0], dict):
+            raise ProviderError("Expected exactly one choice")
+        choice = choices[0]
+        delta = choice.get("delta") or {}
+        if not isinstance(delta, dict) or delta.get("refusal") or choice.get("index", 0) != 0:
+            raise ProviderError("Invalid chat stream")
+        content = delta.get("content")
+        if content is not None:
+            if not isinstance(content, str) or (finish and content):
+                raise ProviderError("Invalid stream content")
+            parts.append(content)
+        if choice.get("finish_reason") is not None:
+            finish = choice["finish_reason"]
+    if finish not in ("stop", "length"):
+        raise ProviderError("Incomplete or refused model stream")
+    return {
+        "choices": [{"finish_reason": finish, "message": {"content": "".join(parts)}}],
+        "usage": usage,
+    }
+
+
 class Chat:
     """One non-streaming OpenAI-compatible request, also suitable for local inference servers."""
+
+    transport = "standard"
+    joint = False
 
     def __init__(self, model: str, base_url: str, max_tokens: int = 2048):
         try:
@@ -102,10 +155,17 @@ class Chat:
             raise ValueError("Malformed API key")
 
     def decide(self, state: dict, timeout: float) -> Reply:
-        body = canonical(
-            {"model": self.name, "messages": prompt(state), "max_tokens": self.max_tokens}
-        )
+        return self.request(prompt(state), timeout)
+
+    def payload(self, messages):
+        return {"model": self.name, "messages": messages, "max_tokens": self.max_tokens}
+
+    def request(self, messages, timeout) -> Reply:
+        params = self.payload(messages)
+        body = canonical(params)
         headers = {"Content-Type": "application/json"}
+        if params.get("stream"):
+            headers["Accept"] = "text/event-stream"
         if self.key:
             headers["Authorization"] = "Bearer " + self.key
         request = Request(self.endpoint, body.encode(), headers)
@@ -116,11 +176,22 @@ class Chat:
                 else build_opener(NoRedirect)
             )
             with opener.open(request, timeout=timeout) as response:
-                payload = response.read(2_000_001)
-                if len(payload) > 2_000_000:
-                    raise ProviderError("Chat response exceeded 2 MB")
-                data = json.loads(payload)
-            text = data["choices"][0]["message"]["content"]
+                if params.get("stream"):
+                    data = read_stream(response)
+                else:
+                    payload = response.read(2_000_001)
+                    if len(payload) > 2_000_000:
+                        raise ProviderError("Chat response exceeded 2 MB")
+                    data = json.loads(payload)
+            choice = data["choices"][0]
+            if (
+                not isinstance(choice, dict)
+                or choice.get("finish_reason") not in (None, "stop", "length")
+                or not isinstance(choice.get("message"), dict)
+                or choice["message"].get("refusal")
+            ):
+                raise ProviderError("Invalid or refused model response")
+            text = choice["message"]["content"]
             if not isinstance(text, str):
                 raise TypeError
             if self.key and self.key in text:
@@ -135,6 +206,8 @@ class Chat:
                     for k, v in usage.items()
                     if k in ("prompt_tokens", "completion_tokens") and type(v) is int and v >= 0
                 },
+                messages,
+                "truncated model decision" if choice.get("finish_reason") == "length" else None,
             )
         except HTTPError as e:
             e.close()
@@ -149,6 +222,39 @@ class Chat:
             raise ProviderError(
                 "Chat endpoint unavailable or returned an invalid response"
             ) from None
+
+
+class JointChat(Chat):
+    """One request for two actions. Both decisions see the same public snapshot."""
+
+    joint = True
+
+    def decide(self, state, timeout):
+        shared = dict(state)
+        shared.pop("self", None)
+        shared.pop("inbox", None)
+        shared.pop("private_memory", None)
+        shared.pop("blueprint", None)
+        guide = (
+            SYSTEM.split("Do not output prose")[0]
+            .replace("You control one builder", "You control both builders")
+            .replace("Return one flat JSON object.", "For each builder return one flat action.")
+        )
+        guide += (
+            "\nReturn a JSON object with exactly agent_0 (Alice) and agent_1 (Bob). "
+            "Provide one action per builder. No messages. You can handoff (item_name, "
+            "item_count,target_player_name) to the other builder. The two actions will execute in order. "
+            "Each builder has a separate target page and memory under roles. Do not use prose."
+        )
+        guide += (
+            "\nSubmit waits for the next round."
+            if state["fixed_rounds"]
+            else "\nSubmit ends the episode for both builders."
+        )
+        return self.request(
+            [{"role": "system", "content": guide}, {"role": "user", "content": canonical(shared)}],
+            timeout,
+        )
 
 
 class DemoPolicy:

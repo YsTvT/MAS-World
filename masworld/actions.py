@@ -29,7 +29,7 @@ ALIASES = {
     "waitForFeedback": "wait",
 }
 FIELDS = {
-    "observe": ("", "target_page item_name radius item_num"),
+    "observe": ("", "target_page target_offset item_name radius item_num"),
     "move": ("x y z", ""),
     "place": ("x y z item_name", "facing"),
     "break": ("x y z", ""),
@@ -67,7 +67,7 @@ def _reject_constant(_):
     raise ValueError("Non-finite JSON number")
 
 
-def parse(raw: str, actor: str, team: tuple[str, ...], pages: int, communication: bool) -> Decision:
+def _read_object(raw: str) -> dict:
     if not isinstance(raw, str) or len(raw) > 32_768:
         raise ValueError("Expected a short JSON action")
     fence = re.fullmatch(r"\s*```(?:json)?\s*\n(.*?)\n\s*```\s*", raw, re.DOTALL)
@@ -80,6 +80,30 @@ def parse(raw: str, actor: str, team: tuple[str, ...], pages: int, communication
         raise ValueError("Invalid JSON action") from err
     if not isinstance(obj, dict):
         raise ValueError("Expected one flat action")
+    return obj
+
+
+def split_joint(raw: str) -> tuple[str, str]:
+    obj = _read_object(raw)
+    if set(obj) != {"agent_0", "agent_1"} or not all(isinstance(v, dict) for v in obj.values()):
+        raise ValueError("Expected agent_0 and agent_1 actions")
+    return json.dumps(obj["agent_0"]), json.dumps(obj["agent_1"])
+
+
+def parse(
+    raw: str,
+    actor: str,
+    team: tuple[str, ...],
+    pages: int,
+    communication: bool,
+    *,
+    role_wrapper: bool = False,
+) -> Decision:
+    obj = _read_object(raw)
+    if role_wrapper:
+        role = f"agent_{team.index(actor)}"
+        if set(obj) == {role} and isinstance(obj[role], dict):
+            obj = obj[role]
     msg = obj.pop("_message", "")
     if not isinstance(msg, str) or len(msg) > 480 or (not communication and msg):
         raise ValueError("Unexpected or oversized message")
@@ -141,6 +165,7 @@ def parse(raw: str, actor: str, team: tuple[str, ...], pages: int, communication
         ("radius", 1, 32),
         ("item_num", 0, 64),
         ("target_page", 0, pages - 1),
+        ("target_offset", 0, 1_000_000),
     ):
         if key in obj and (type(obj[key]) is not int or not low <= obj[key] <= high):
             raise ValueError(f"Invalid {key}")

@@ -16,8 +16,10 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from .codec import canonical
-from .resources import spawn, supplies
-from .tasks import Task, World, material, world_from_records
+from .reference import JAR_SHA256, WORLD_SEED, copy_snapshot, file_sha256, slot_digest
+from .resources import NON_VANILLA, stages, supplies
+from .site import checkpoints, platform, player_commands, settings, site_commands
+from .tasks import Task, World, records, world_from_records
 
 BRIDGE = Path(__file__).parent / "bridge" / "client.cjs"
 
@@ -111,39 +113,19 @@ def _port():
         return sock.getsockname()[1]
 
 
-def _settings(port, seed):
-    return f"""server-ip=127.0.0.1
-server-port={port}
-level-seed={seed}
-level-type=minecraft\\:flat
-level-name=benchmark
-generate-structures=false
-online-mode=false
-enforce-secure-profile=false
-spawn-protection=0
-spawn-monsters=false
-spawn-animals=false
-spawn-npcs=false
-difficulty=peaceful
-gamemode=survival
-pvp=false
-enable-command-block=false
-enable-rcon=false
-enable-query=false
-allow-flight=true
-max-players=12
-view-distance=6
-simulation-distance=5
-network-compression-threshold=256
-sync-chunk-writes=false
-"""
-
-
 class Minecraft:
     kind = "minecraft"
 
     def __init__(
-        self, task: Task, team: tuple[str, ...], *, jar: Path, accepted: bool, java="java"
+        self,
+        task: Task,
+        team: tuple[str, ...],
+        *,
+        jar: Path,
+        accepted: bool,
+        java="java",
+        snapshot: Path | None = None,
+        reference: dict | None = None,
     ):
         if not accepted:
             raise ValueError("Read the Minecraft EULA and pass --accept-eula only if you agree")
@@ -159,7 +141,11 @@ class Minecraft:
         self.team = team
         self.jar = jar.resolve()
         self.java = Path(shutil.which(java)).resolve()
+        self.reference = reference
+        self.snapshot = snapshot
         self.stack = ExitStack()
+        self.receipt: dict = {}
+        self.initial: World = {}
         self.serial = 0
 
     def __enter__(self):
@@ -194,21 +180,32 @@ class Minecraft:
         self.js, self.responses = _start(self.stack, ["node", str(BRIDGE.resolve())], root)
         sizes = self._rpc("registry")
         plan = supplies(self.task, self.team, sizes)
+        demo = self.task.task_id == "demo"
+        if not demo:
+            registry = set(self._rpc("blocks"))
+            absent = {n for n, _ in self.task.targets.values()} - registry
+            if absent != set(plan["unavailable"]) or not absent <= NON_VANILLA:
+                raise RuntimeFailure("The Minecraft block registry differs from the campaign")
+        if file_sha256(self.jar) != JAR_SHA256:
+            raise ValueError("The server JAR must match the pinned Minecraft Java 1.19.2 build")
+        if not demo and self.snapshot is not None:
+            copy_snapshot(self.snapshot, root / "benchmark")
         self.resources = {
             "unavailable": plan["unavailable"],
             "chests": [ch["position"] for ch in plan["chests"]],
-            "initial_chest_items": [sorted({k for k, _ in ch["stacks"]}) for ch in plan["chests"]],
-            "crafting_table": [-4, 103, 1],
+            "initial_chest_items": [] if demo else [[]],
+            "crafting_table": None if demo else [-4, 103, -1],
+            "furnace": None if demo else [-4, 103, 1],
         }
         port = _port()
-        (root / "server.properties").write_text(_settings(port, self.task.seed), encoding="ascii")
+        (root / "server.properties").write_text(settings(port, demo), encoding="ascii")
         (root / "eula.txt").write_text("eula=true\n", encoding="ascii")
         self.proc, self.log = _start(
             self.stack,
             [
                 str(self.java),
                 "-Xms512M",
-                "-Xmx2G",
+                "-Xmx3G",
                 "-XX:ActiveProcessorCount=4",
                 "-jar",
                 str(self.jar),
@@ -217,79 +214,100 @@ class Minecraft:
             root,
             console=True,
         )
-        self.log.get(180, "Done (")
-        self._commands(
-            [
-                "gamerule doDaylightCycle false",
-                "gamerule doWeatherCycle false",
-                "gamerule randomTickSpeed 0",
-                "gamerule doMobSpawning false",
-                "gamerule spawnRadius 0",
-                "gamerule keepInventory true",
-                "time set day",
-                "forceload add -77 -33 17 33",
-                "fill -77 102 -33 17 102 33 minecraft:stone",
-                "setworldspawn -6 103 0",
-                "setblock -4 103 1 minecraft:crafting_table",
-            ]
-        )
-        commands = []
-        for chest in plan["chests"]:
-            x, y, z = chest["position"]
-            stacks = []
-            for index, (item, count) in enumerate(chest["stacks"]):
-                material(item)
-                stacks.append(f'{{Slot:{index}b,id:"minecraft:{item}",Count:{count}b}}')
-            commands.append(
-                f"setblock {x} {y} {z} minecraft:chest" + "{Items:[" + ",".join(stacks) + "]}"
-            )
-        if commands:
-            self._commands(commands)
+        self.log.get(240, "Done (")
+        self._commands(["forceload add -80 -48 48 48"])
+        # Connect the checker and players first so that the server has sent the site chunks.
         self._rpc("connect", port=port, team=self.team, timeout=30 * (1 + len(self.team)))
-        center = [(a + b) // 2 for a, b in zip(self.task.low, self.task.high, strict=True)]
-        commands = [
-            "team add builders",
-            "team modify builders collisionRule never",
-            "team join builders @a",
-            "gamemode spectator MWChecker",
-            f"tp MWChecker {center[0]} {center[1] + 6} {center[2]}",
-        ]
-        for i, name in enumerate(self.team):
-            x, y, z = spawn(self.task, i)
-            commands.extend([f"tp {name} {x + 0.5} {y} {z + 0.5}", f"clear {name}"])
-            for j, (item, count) in enumerate(plan["inventories"][name].items()):
-                material(item)
-                slot = f"hotbar.{j}" if j < 9 else f"inventory.{j - 9}"
-                commands.append(f"item replace entity {name} {slot} with minecraft:{item} {count}")
+        self._commands(["gamemode spectator build_judge", "tp build_judge -5 103 0"])
+        self._commands(site_commands(self.task))
+        points = stages(self.task, len(self.team), self.reference)
+        commands = []
+        if demo:
+            commands.extend(
+                [
+                    "team add builders",
+                    "team modify builders collisionRule never",
+                    "team join builders @a",
+                ]
+            )
+        for name, point, row in zip(self.team, points, plan["slots"], strict=True):
+            commands.extend(player_commands(name, point, row))
         self._commands(commands)
-        # The console ack comes before client-side inventory packets and chunk delivery.
-        for _ in range(60):
-            time.sleep(0.2)
+        # Verify the live server's 36 consecutive slots, selection, spawn, game mode and camp.
+        probes = checkpoints(self.task, points)
+        failures: list[str] = []
+        for _ in range(75):
+            state = self._rpc(
+                "start", selected=[r["selected"] for r in plan["slots"]], probes=list(probes)
+            )
             obs = self.observe()
-            if all(
-                obs[n]["inventory"] == plan["inventories"][n]
-                and tuple(obs[n]["position"]) == spawn(self.task, i)
-                for i, n in enumerate(self.team)
+            failures = []
+            if not state["survival"]:
+                failures.append("game mode")
+            if state["slots"] != plan["slots"]:
+                failures.append("inventory or selected slot")
+            for point, expected, actual in zip(
+                probes, probes.values(), state["blocks"], strict=True
             ):
+                if expected != actual:
+                    failures.append(f"{point} expected {expected}, got {actual}")
+            for name, point, slot in zip(self.team, points, plan["slots"], strict=True):
+                held = slot["slots"][27 + slot["selected"]]
+                if (
+                    obs[name]["inventory"] != plan["inventories"][name]
+                    or obs[name]["held_item"] != (held[0] if held else None)
+                    or tuple(obs[name]["position"]) != point
+                ):
+                    failures.append(
+                        f"{name} at {obs[name]['position']} with {obs[name]['held_item']}"
+                    )
+            if not failures:
                 try:
-                    if self.read():
-                        raise RuntimeFailure("Initial build volume must be empty")
+                    self.initial = self.read()
                 except RuntimeFailure as e:
                     if "Unloaded checker chunk" in str(e):
+                        failures.append(str(e))
                         continue
                     raise
+                self._rpc("clearChanges")
+                self.receipt = {
+                    "world_source": "demo"
+                    if demo
+                    else "snapshot"
+                    if self.snapshot is not None
+                    else "seed",
+                    "world_seed": 42 if demo else WORLD_SEED,
+                    "server_sha256": JAR_SHA256,
+                    "slots_sha256": slot_digest(state["slots"]),
+                    "verified_slots": 36 * len(self.team),
+                    "selected_hotbars": [row["selected"] for row in state["slots"]],
+                    "staging": [list(p) for p in points],
+                    "platform": None if demo else list(platform(self.task)),
+                    "probes": len(probes),
+                    "initial_blocks": len(self.initial),
+                    "survival": True,
+                }
                 return
-        raise RuntimeFailure("Spawn, inventory or checker chunks did not stabilize")
+            time.sleep(0.1)
+        raise RuntimeFailure("Native initialization failed: " + ", ".join(failures[:5]))
+
+    def initial_records(self) -> list[dict]:
+        return records(self.initial)
 
     def observe(self) -> dict:
         return self._rpc("observe")
+
+    def local_readbacks(self, positions: list[tuple[int, int, int]]) -> dict:
+        return self._rpc("local", positions=positions)
 
     def act(self, actor, action) -> dict:
         return self._rpc("act", actor=actor, action=action)
 
     def may_be_complete(self) -> bool:
         # A successful build in a fresh world must have changed at least this many cells.
-        return not self.resources["unavailable"] and self._rpc("changed") >= len(self.task.targets)
+        return not self.resources["unavailable"] and self._rpc("changed") + len(
+            self.initial
+        ) >= len(self.task.targets)
 
     def read(self) -> World:
         return world_from_records(self._rpc("read", bounds=[self.task.low, self.task.high]))
