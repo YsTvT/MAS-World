@@ -97,6 +97,10 @@ def synthetic(monkeypatch):
         calls.append((state["task_id"], state["self"]))
         return Reply('{"type":"submit"}')
 
+    # Keep this synthetic grid isolated from the strict inventory and map checks on real tasks.
+    from masworld import grid, resources
+
+    monkeypatch.setattr(grid, "supplies", lambda t, team: resources.supplies(demo(), team))
     monkeypatch.setattr(cli, "load_task", task)
     monkeypatch.setattr(sweep, "load_task", task)
     monkeypatch.setattr(Chat, "decide", decide)
