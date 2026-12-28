@@ -1,21 +1,21 @@
 # Evaluation protocol
 
-[Overview](../README.md) · [中文教程](guide.zh-CN.md) · [Pinned data](https://huggingface.co/datasets/YsTuT/MAS-World/tree/42148cd181846a01fc6655b837a23bcd4cc8d41a)
+[Overview](../README.md) · [Reproduction](reproduction.md) · [中文教程](guide.zh-CN.md) · [Pinned data](https://huggingface.co/datasets/YsTuT/MAS-World/tree/42148cd181846a01fc6655b837a23bcd4cc8d41a)
 
 ## From a blueprint to an episode
 
 Each test row specifies the goal, a local blueprint, a world offset, a seed and a round limit. The loader adds the offset once, removes `air`, `water` and `lava` from the targets, checks for duplicate scored cells and verifies the count. The original spatial bounds include margins occupied only by liquid. The 71 goals contain between 1,766 and 31,626 scored cells each.
 
-A builder receives a losslessly encoded page of the goal. Each material and facing group contains either `xyz` triples or inclusive `x_runs` of the form `[y,z,x0,x1]`. Both use absolute coordinates. Page indices start at zero. An `observe` action with `target_page` changes the next page for that builder. Encoding and decoding every page must recover the full set of targets before a run proceeds.
+A builder receives a losslessly encoded page of the goal. Each material and facing group contains either `xyz` triples or inclusive `x_runs` of the form `[y,z,x0,x1]`. Both use absolute coordinates. Page indices start at zero. An `observe` action with `target_page` changes the next page for that builder. An optional `target_offset` indexes a coordinate or run within the chosen page. A page change resets the offset to zero unless an explicit offset is supplied. Encoding and decoding every page must recover the full set of targets before a run proceeds.
 
-The Minecraft runner launches a fresh flat Java 1.19.2 world bound to loopback. It uses a stone platform at y = 102, survival builders and a spectator named `MWChecker`. Only setup commands go to the server console. Model output reaches the world through validated Mineflayer actions. The spectator never requests a model decision and never contributes a builder action.
+The runner starts a fresh Java 1.19.2 server on loopback. Test tasks use a pinned snapshot or newly generated terrain with the recorded world seed. They have a task-specific stone-brick platform at y = 102, survival builders and a spectator named `build_judge`. The eight-cell demo uses a flat world. Only setup commands go to the server console. Model output reaches the world through validated Mineflayer actions. The spectator never requests a model decision and never contributes a builder action.
 
 ## One team round
 
 1. Read all builders' positions, inventories and nearby blocks. Each policy sees this shared snapshot, the previous round's public tool results, a blueprint page, its private notes and its own inbox.
-2. Issue one independent request per builder concurrently. All use the same pre-action snapshot. A slow response can delay the team.
-3. Validate one action per response. Execute accepted actions in roster order from Alice through Henry. For example, if two builders claim one empty cell, the second sees an occupied destination. Malformed actions consume the builder's turn and receive feedback.
-4. Deliver broadcasts to other builders and direct messages to the intended recipients at the next round. Replace private notes only when that builder supplies a new memory. Mark the round complete after all builders' turns have been handled.
+2. Issue one independent request per builder concurrently. All use the same pre-action snapshot. A slow response can delay the team. In `mas --agents 2 --joint` mode, one request selects both actions from a shared state.
+3. Validate one action per builder. The joint format requires exactly `agent_0` and `agent_1` in one JSON object. A malformed pair is rejected as a unit. Execute accepted actions in roster order from Alice through Henry. For example, if two builders claim one empty cell, the second sees an occupied destination. Malformed actions consume the builder's turn and receive feedback.
+4. Deliver broadcasts to other builders and direct messages to the intended recipients at the next round. In the general interface a new memory replaces that builder’s notes. Paper profiles merge updated fields into the corresponding private memory. Mark the round complete after all builders' turns have been handled.
 
 SAS has one builder, Alice, and no message channel. MAS uses the first 2, 4 or 8 names in [the roster](../masworld/tasks.py). `--no-messages` disables broadcasts and direct messages while preserving shared observations, tool results and physical handoffs. This distinction matters when interpreting a communication ablation.
 
@@ -25,8 +25,8 @@ Return one JSON object from each Chat Completions request. The Python [validator
 
 | `type` | Required fields in addition to `type` | Effect |
 | --- | --- | --- |
-| `observe` | None | Optionally change `target_page`. In Minecraft, `item_name`, `radius` and `item_num` request a nearby block scan |
-| `move` | `x`, `y`, `z` | Attempt a path ending within one block of the destination |
+| `observe` | None | Optionally change `target_page` or `target_offset`. In Minecraft, `item_name`, `radius` and `item_num` request a nearby block scan |
+| `move` | `x`, `y`, `z` | Attempt a path ending within three blocks of the destination |
 | `place` | `x`, `y`, `z`, `item_name` | Place a held item on a support face. An optional `facing` requests orientation |
 | `break` | `x`, `y`, `z` | Dig a reachable block |
 | `withdraw`, `deposit` | `item_name`, `item_count` | Transfer items using a chest within four blocks |
@@ -56,7 +56,7 @@ A valid example for one member of the demo team is shown below.
 }
 ```
 
-The optional `_message` is at most 480 characters and requires communication. Optional `_working_memory` replaces the builder's notes. It accepts `objective`, `next_checkpoint` and `role_agreement` strings of up to 256 characters each, plus `open_issues` with at most four strings of 128 characters each.
+The optional `_message` is at most 480 characters and requires communication. Optional `_working_memory` replaces the builder's notes in general mode and updates the supplied fields in a paper profile. It accepts `objective`, `next_checkpoint` and `role_agreement` strings of up to 256 characters each, plus `open_issues` with at most four strings of 128 characters each.
 
 ## Budgets
 
@@ -66,15 +66,17 @@ The optional `_message` is at most 480 characters and requires communication. Op
 | `--rounds R` | Exactly R team rounds unless the run fails | Same prespecified number of decisions per builder |
 | `--match DIR` | Exactly the completed rounds of a timed two-builder reference | Same decisions per builder for this model and blueprint |
 
+Use [the archived campaign profiles](reproduction.md) to select `--paper-budget wall2h` (1, 4 or 8 builders), `wall6h` (2 builders) or `matched` (4 or 8 builders). The last profile reads an archived round count for each model and blueprint.
+
 Without an explicit budget, the runner uses 7,200 seconds. The task's timed round ceiling is the next multiple of 32 at or above `max(256, scored_blocks + 64)`. Server setup and terminal scoring are outside the timer. The deadline prevents new requests and dispatches. An in-flight network call or game action may finish later. Actions already applied during a partial round remain in the terminal world. The trace marks such a round incomplete and excludes it from the reference count.
 
-`--max-calls` caps logical requests for the entire team per task. It never starts a partial batch. A fixed or matched budget must fit within the cap. A round with N builders costs N requests, so 30 rounds mean 60, 120 and 240 requests for 2, 4 and 8 builders. `--request-timeout` bounds individual network operations and defaults to 600 seconds. A provider may bill failed requests or omit token usage. The reported token totals cover only responses with usage fields.
+`--max-calls` caps logical requests for the entire team per task. It never starts a partial batch. A fixed or matched budget must fit within the cap. A round with N independent builders costs N requests, so 30 rounds mean 60, 120 and 240 requests for 2, 4 and 8 builders. `--request-timeout` bounds individual network operations and defaults to 600 seconds. A provider may bill failed requests or omit token usage. The reported token totals cover only responses with usage fields.
 
-A match requires an evaluated, timed reference with a positive round count. The runner checks the model identifier, task, seed, goal fingerprint, data revision, software version, world type, communication and output token limit. Keep the served weights and inference settings constant as well. The runner cannot detect a change behind a model alias.
+The general `--match` mode requires an evaluated, timed reference with two independent builders, the same world source and a positive round count. The runner checks the model identifier, task, seed, goal fingerprint, data revision, software version, world type, communication and output token limit. Keep the served weights and inference settings constant as well. The runner cannot detect a change behind a model alias.
 
 ## Benchmark runs
 
-First follow [the installation and Minecraft steps](../README.md#run-minecraft-locally). Set `MASWORLD_SERVER_JAR`, `MASWORLD_BASE_URL` and `MODEL` in the same shell. Supply `MASWORLD_API_KEY` securely for an HTTPS service or `MASWORLD_LOCAL_KEY` if your loopback server needs authentication. Never put a credential into a URL. HTTPS providers receive the prompt, including task content, and may charge for each request.
+First follow [the installation and Minecraft steps](../README.md#run-minecraft-on-an-evaluation-server). Set `MASWORLD_SERVER_JAR`, `MASWORLD_BASE_URL` and `MODEL` in the same shell. Supply `MASWORLD_API_KEY` securely for an HTTPS service or `MASWORLD_LOCAL_KEY` if your loopback server needs authentication. Never put a credential into a URL. HTTPS providers receive the prompt, including task content, and may charge for each request.
 
 The following commands are **plans**. Add `--execute` before the standalone `--` only when ready to run. The scripts check data and existing outputs before issuing the first request. Use a separate output root per model and condition.
 
@@ -120,13 +122,13 @@ Use `--expected 71` for the full test split. Do not pool models or roster sizes.
 
 ## Runtime limits
 
-The public runtime reconstructs a fresh platform, inventories and chests from the released data. It does not distribute a server, a modpack, saved worlds, private provider configurations or historical trajectories. Report the runtime you used when comparing against previously collected results.
+The runtime verifies all inventories before the first model request. The [reproduction guide](reproduction.md) describes the two world sources, the exact reference files and the limits on numerical replication. Report the runtime you used when comparing scores.
 
-- A two-builder starter inventory is generated from frequent materials, a finite scaffold allowance and registry stack limits. Alice retains her share in SAS. Splitting the pair's inventories for four or eight preserves the team's total starter stock and chest contents. See [resources.py](../masworld/resources.py).
+- The runner restores 36 recorded slots per builder, including the selected hotbar slot. Alice retains her recorded share in SAS. Splitting the pair’s inventories for four or eight preserves the team’s total starter stock. A single empty chest is available for transfers. See [resources.py](../masworld/resources.py).
 - Vanilla Java 1.19.2 lacks 14 block names used by 3,454 target positions in 16 tasks. These targets remain in the blueprint and denominator. Use `masworld data verify --split test` to list the affected cell count by task. The runner lists absent materials in `masworld inspect TASK` and `result.json`. No replacement blocks or artificial score credit are applied.
 - Some in-game states require growth, activation, orientation or interaction beyond a direct item placement. The action set does not guarantee every target state can be produced. A drop can be collected by the wrong player. Some blocks may change after a successful action. Use the observer's final world for scoring.
 - The Python grid is a small protocol fixture. It omits physical navigation, gravity, crafting, range and placement rules. Keep grid outputs separate from Minecraft results.
-- Offline-mode game authentication is used only on loopback. Use a trusted local machine and a trusted server JAR. The runner starts a Java process with a maximum heap of 2 GiB plus a Node process for the builders.
+- Offline-mode game authentication is used only on loopback. Use a trusted local machine and a trusted server JAR. The runner starts a Java process with a maximum heap of 3 GiB plus a Node process for the builders.
 
 ## Training data
 
@@ -171,8 +173,7 @@ class InspectOnly:
 
 
 task = demo()
-result = run(task, Grid(task, NAMES[:2]), InspectOnly(),
-             Budget(rounds=1), Path("runs/custom"))
+result = run(task, Grid(task, NAMES[:2]), InspectOnly(), Budget(rounds=1), Path("runs/custom"))
 assert result["calls"] == 2 and result["checks"]["matched_blocks"] == 0
 ```
 
@@ -183,7 +184,7 @@ To run in-game, replace `Grid` with `Minecraft` from [minecraft.py](../masworld/
 Run these commands from the repository root. The first group works without a game server or model service.
 
 ```bash
-python -m pip install -e '.[data,dev]'
+python -m pip install -e '.[reference,dev]'
 python -m pytest -q -m 'not data and not live'
 ruff check masworld examples tests
 ruff format --check masworld examples tests
@@ -195,9 +196,11 @@ The next group uses the downloaded data and installed Node dependencies. It vali
 
 ```bash
 masworld data fetch
+masworld tokenizer fetch
 npm ci --ignore-scripts --prefix masworld/bridge
 export MASWORLD_DATA="$PWD/data"
-python -m pytest -q -m 'data and not live'
+export MASWORLD_TOKENIZER="$PWD/data/qwen-tokenizer"
+python -m pytest -q -m 'not live'
 ```
 
 The following opt-in tests start local Minecraft servers. Set `MASWORLD_SERVER_JAR` first and set `MASWORLD_EULA=accepted` only after accepting the [Minecraft EULA](https://www.minecraft.net/eula). The Chat Completions stub listens on loopback and uses no paid model.
@@ -206,7 +209,7 @@ The following opt-in tests start local Minecraft servers. Set `MASWORLD_SERVER_J
 MASWORLD_EULA=accepted MASWORLD_LIVE=1 python -m pytest -q -m live
 ```
 
-For a longer release check, start each of the 71 goals once, cycling through the roster sizes. Each case tests one observation round and terminal rescoring. These checks do not measure model performance.
+For a longer release check, start each of the 71 goals once, cycling through the roster sizes. For all 284 task–roster combinations, replace `MASWORLD_ALL_TASKS=1` with `MASWORLD_ALL_ROSTERS=1`. Each case tests one observation round and terminal rescoring. These checks do not measure model performance.
 
 ```bash
 MASWORLD_EULA=accepted MASWORLD_LIVE=1 MASWORLD_ALL_TASKS=1 \

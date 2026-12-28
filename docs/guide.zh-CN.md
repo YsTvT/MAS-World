@@ -22,6 +22,19 @@ python3 -m masworld rescore runs/pair
 
 脚本策略会在简化网格里放好 8 块石砖。每局都应有 `matched_blocks = 8`，复算应返回 `"verified": true`。这里选 8、4、2、1 轮是为了让四组各做 8 次决策。这里的满分只用于检查安装，不能作为模型成绩。
 
+### 复算已归档成绩
+
+在仓库根目录运行下面两条命令。只需要 Python，无需启动 Minecraft 或调用模型。
+
+```bash
+python3 -m masworld reproduce --table scaling
+python3 -m masworld reproduce --table main
+```
+
+`scaling` 会从 1,278 条终局记录复算论文的团队规模实验。三种模型分别评测 71 张蓝图，每组模型与蓝图对应六种条件。两小时实验比较 1、4、8 名建造者。等轮次实验先读取两名建造者在六小时内完成的实际轮数，再按同一模型、同一蓝图逐项对齐 4 人和 8 人团队。82.93 轮是 213 组的平均数，各任务的实际预算不同。
+
+`main` 会列出可核验的主实验成绩。先核对 `original_n`、`hours` 和 `controller`。部分模型只保留了部分任务或其他时限的记录。`unverified_table_3_groups` 列出缺少对应逐任务记录的表格行。所有归档成绩均为百分数。详见[复现说明](reproduction.md)。
+
 ## 2. 下载评测和训练数据
 
 ```bash
@@ -51,7 +64,7 @@ python examples/visible_shell.py
 
 第一个脚本展示如何读取 SFT 样本并用 `task_id` 关联 RL 任务。最后一条 assistant 消息是双人联合动作标签，前面的消息是输入。验证按完整轨迹划分，训练和验证可以包含相同任务。第二个脚本保留五个视角能看见的表层方块，演示两项指标为何不同。
 
-## 3. 进入真实 Minecraft 世界
+## 3. 在评测服务器上验证 Minecraft 环境
 
 安装 Java 17、Node.js 22 或以上版本以及 npm。自行准备 Minecraft Java Edition 1.19.2 服务端 JAR，并确认你已阅读并接受 [Minecraft EULA](https://www.minecraft.net/eula) 后再使用 `--accept-eula`。以下命令需要替换 JAR 的实际路径。
 
@@ -67,7 +80,30 @@ masworld rescore runs/live-demo
 
 这次由两个 Mineflayer 客户端在真实游戏中建造同样的 8 块石砖，仍然不用 API Key。每局使用临时平坦世界和随机端口，服务端只监听本机 `127.0.0.1`，正常退出后自动清理。请保留 `runs/` 里的结果用于复算。
 
-**复现范围**　公开运行器根据蓝图重建有限背包和补给箱。71 个任务中有 16 个包含原版 1.19.2 缺少的方块名，涉及 3,454 个计分位置。可在 `masworld data verify` 输出中的 `affected_cells_per_task` 逐项查看。运行器会提示缺失材料并保留目标和分母。即使工具返回成功，也要以观察者读到的方块和朝向为准。比较结果时请同时注明运行器版本、游戏环境、模型和预算。
+### 验证真实任务的初始状态
+
+真实任务恢复原实验的场地、工作台、初始位置和每名建造者的 36 个物品栏槽位。单人只使用 Alice 的背包，双人使用 Alice 和 Bob 的背包，四人和八人按原实验规则拆分这两份物资，团队总量不变。营地只有一个初始为空的箱子。
+
+如果持有原实验的世界快照，可设置 `MASWORLD_SNAPSHOT` 指向世界目录。运行器只复制通过校验的 14 个地图文件，缺失或被修改都会报错。不提供快照时，程序根据原世界种子重新生成地形，并在结果里标为 `seed`。同一随机种子无法还原存档中已有的全部变化，汇总时请把 `snapshot` 和 `seed` 分开。
+
+```bash
+masworld reproduce --data data
+masworld plan --task 426 --agents 8 --model qwen4-max --paper-budget matched
+masworld check-env --task 399 --agents 2 --accept-eula
+```
+
+第一条命令核对 71 张蓝图、284 份团队背包配置和 1,278 个开局位置配置。第二条只打印计划。第三条启动临时服务器并回读初始世界。这三条命令都不调用模型。
+
+如需确认两次开局的计分区域是否相同，可以用下面两条命令。它们只读取游戏世界，不会调用模型。
+
+```bash
+masworld check-env --task 468 --agents 2 --accept-eula --save-start start-468.json
+masworld check-env --task 468 --agents 8 --accept-eula --compare-start start-468.json
+```
+
+`start_comparison` 会列出变化的位置数及材质和朝向的变化。例如，橡树树叶可能在首次决策前自然消失。即使使用同一份存档，也需要区分开局状态与建造者的贡献。
+
+**16 个含特殊方块的任务仍可评测。** 原实验使用原版 Java 1.19.2。蓝图中的 14 个名称在该版本没有对应方块，涉及 334,350 个目标位置中的 3,454 个。以 399 号任务为例，1,766 个目标位置中有 499 个使用这些名称。评分器保留原始目标，已正确搭建的其他位置仍可得分。运行 `masworld inspect 399` 可查看缺少的名称。默认统计全部 71 个任务。单独运行 `masworld reproduce --table scaling --registry-only` 可查看其余 55 个任务的敏感性分析。
 
 ## 4. 用自己的模型跑一个任务
 
@@ -87,6 +123,30 @@ masworld rescore runs/mas-398
 - 提交到模型端的内容包括蓝图页、队伍状态、上轮结果、自己的记忆和收件箱。默认不保存原始提示与回复。`--trace-prompts` 会将它们写入本地日志，分享前请检查。
 - `--task` 选择真实测试任务时默认使用 Minecraft。`--world grid` 仅用于调试，不模拟寻路、重力、合成和方块支撑。
 - `--no-messages` 可用于多智能体通信消融。它保留所有建造者和队伍观察，因此和只有一个人的 SAS 是不同条件。
+
+双人联合控制可在 `mas --agents 2` 后加入 `--joint`，每轮用一次调用生成包含 `agent_0` 和 `agent_1` 的 JSON 对象。两人独立决策时，每轮各调用一次模型。加入 `--no-messages` 可以关闭独立控制下的通信通道。
+
+### 使用论文中的团队规模实验预算
+
+先安装参考分词器并下载校验文件。分词器只加载校验过的 JSON，不下载模型权重。下列批量命令默认只展示计划。
+
+```bash
+python -m pip install -e '.[reference]'
+masworld tokenizer fetch
+masworld tokenizer verify
+python examples/sweep.py --root runs/paper-matched8 -- \
+  mas --agents 8 --model qwen4-max --paper-budget matched --accept-eula
+```
+
+可以将模型改为 `deepseek-v4-pro-0813` 或 `glm-5.3`。使用前请确认已配置正确的服务地址和模型。兼容百炼的服务可显式加入 `--transport bailian` 使用已记录的流式请求设置。双人基准使用过不同的模型网关。详见[协议与差异](reproduction.md)。
+
+| 参数 | 允许的团队规模 | 预算 |
+| --- | --- | --- |
+| `--paper-budget wall2h` | 1、4、8 人 | 两小时 |
+| `--paper-budget wall6h` | 2 人 | 六小时 |
+| `--paper-budget matched` | 4、8 人 | 读取已归档的对应双人完整轮数，无额外总时限 |
+
+要实际运行，在批量命令的 `--` 前加 `--execute`。模型接口可能按量计费。新运行产生的分数会受模型版本、采样、执行时延和地形影响。若需复算已有论文数字，使用上文的 `reproduce` 命令。
 
 ## 5. 比较 2、4、8 名建造者
 
@@ -137,7 +197,7 @@ masworld rescore runs/mas-398
 masworld summarize runs/mas-398 --expected 71
 ```
 
-每个运行目录包含 `result.json` 和 `trace.jsonl`。前者记录实验条件、完整轮数、模型请求数、终止原因和分数，后者记录每次尝试的动作、消息和游戏反馈。终局成功读取后还会生成 `world.json`。一批全部完成后可用 `masworld summarize runs/batch4/* --expected 71` 汇总。
+每个运行目录包含 `result.json` 和 `trace.jsonl`。前者记录实验条件、完整轮数、模型请求数、终止原因和分数，后者记录每次尝试的动作、消息和游戏反馈。Minecraft 任务还会保存 `initial_world.json`，终局成功读取后生成 `world.json`。`masworld rescore` 会分别核对这两个时刻的分数。一批全部完成后可用 `masworld summarize runs/batch4/* --expected 71` 汇总。
 
 | 字段 | 含义 |
 | --- | --- |
