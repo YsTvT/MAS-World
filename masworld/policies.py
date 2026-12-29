@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -218,7 +219,16 @@ class Chat:
             if isinstance(e.reason, TimeoutError):
                 raise ProviderTimeout("Model request timed out") from None
             raise ProviderError("Could not reach the chat endpoint") from None
-        except (OSError, ValueError, IndexError, KeyError, TypeError, RecursionError):
+        except (
+            HTTPException,
+            OSError,
+            ValueError,
+            IndexError,
+            KeyError,
+            TypeError,
+            RecursionError,
+        ):
+            # Malformed HTTP status lines can contain raw text from the provider.
             raise ProviderError(
                 "Chat endpoint unavailable or returned an invalid response"
             ) from None

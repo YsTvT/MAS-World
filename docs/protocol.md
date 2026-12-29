@@ -1,6 +1,6 @@
 # Evaluation protocol
 
-[Overview](../README.md) · [Reproduction](reproduction.md) · [中文教程](guide.zh-CN.md) · [Pinned data](https://huggingface.co/datasets/YsTuT/MAS-World/tree/42148cd181846a01fc6655b837a23bcd4cc8d41a)
+[Overview](../README.md) · [Minecraft setup](../README.md#run-minecraft-on-an-evaluation-server) · [Reproduction](reproduction.md) · [Pinned data](https://huggingface.co/datasets/YsTuT/MAS-World/tree/42148cd181846a01fc6655b837a23bcd4cc8d41a)
 
 ## From a blueprint to an episode
 

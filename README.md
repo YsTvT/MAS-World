@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://masbench-project.netlify.app/"><img src="docs/assets/mas-world.webp" width="100%" alt="MAS-World: Benchmarking Long-Horizon Multi-Agent Systems in a Shared Game World. The estate on the right is blueprint 468, with 31,626 target blocks."></a>
+  <a href="https://masbench-project.netlify.app/"><img src="docs/assets/mas-world.webp" width="100%" alt="MAS-World. Benchmarking Long-Horizon Multi-Agent Systems in a Shared Game World. Blueprint 468 is an estate with 31,626 target blocks."></a>
 </p>
 
 <p align="center">
@@ -7,48 +7,52 @@
   <a href="https://huggingface.co/datasets/YsTuT/MAS-World"><img src="docs/assets/dataset.svg" alt="Hugging Face dataset"></a>
   <a href="https://masbench-project.netlify.app/#leaderboard"><img src="docs/assets/leaderboard.svg" alt="Leaderboard"></a>
   <a href="https://masbench-project.netlify.app/#demos"><img src="docs/assets/demos.svg" alt="Watch demos"></a>
-  <a href="docs/guide.zh-CN.md"><img src="docs/assets/guide.svg" alt="中文教程"></a>
 </p>
 
-**MAS-World** evaluates how language agents collaborate on long-horizon construction tasks in Minecraft. Builders share a blueprint and a limited supply of materials. One builder can seal off a route a teammate still needs, so teams must coordinate the order of construction, pass supplies and repair mistakes.
-
-Run a **multi-agent system (MAS)** with 2, 4 or 8 builders, or a **single-agent system (SAS)** with one builder and no communication. Both use the same **71 held-out blueprints**. An independent observer scores the final structure, including blocks hidden behind walls.
-
 <p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#scoring">Scoring</a> ·
-  <a href="#team-size-and-accuracy">Results</a> ·
-  <a href="#data">Data</a> ·
-  <a href="#run-minecraft-on-an-evaluation-server">Minecraft</a> ·
-  <a href="docs/reproduction.md">Reproduction</a> ·
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="#scoring">Scoring</a> &nbsp;·&nbsp;
+  <a href="#team-size-and-accuracy">Results</a> &nbsp;·&nbsp;
+  <a href="#data">Data</a> &nbsp;·&nbsp;
+  <a href="#run-minecraft-on-an-evaluation-server">Minecraft</a> &nbsp;·&nbsp;
+  <a href="docs/reproduction.md">Reproduction</a> &nbsp;·&nbsp;
   <a href="#citation">Citation</a>
 </p>
 
+**MAS-World** tests how well language agents build together in Minecraft. Builders share a blueprint, a limited stock of materials and a workspace. Closing a wall too early can block a teammate’s route to the interior, so builders must coordinate both the order of construction and the division of labor.
+
+Compare a **multi-agent system (MAS)** of 2, 4 or 8 builders with a **single-agent system (SAS)** working alone on the same **71 held-out blueprints**. An [independent observer](docs/protocol.md#scoring) checks the final structure from five directions and block by block.
+
 ## Quick start
 
-With **Python 3.10+**, try both paths on an eight-block grid. The scripted builders need no packages, Minecraft server, model or API key.
+Try both controllers on an eight-block grid with **Python 3.10+**. The scripted demo runs offline with the standard library.
 
 ```bash
 git clone https://github.com/YsTvT/MAS-World.git
 cd MAS-World
 python3 -m masworld sas --rounds 8 --out runs/solo
 python3 -m masworld mas --agents 2 --rounds 4 --out runs/pair
-python3 -m masworld mas --agents 4 --rounds 2 --out runs/four
-python3 -m masworld mas --agents 8 --rounds 1 --out runs/eight
 python3 -m masworld rescore runs/pair
 ```
 
-Each demo gives the team eight decisions in total. All four should match **8 of 8 blocks**, and the last command should return `"verified": true`. Use a fresh `--out` directory on each run. Grid scores only check the installation.
+Both runs should match **8 of 8 blocks**. Rescoring returns `"verified": true`. Use a new `--out` directory for each run. The grid checks the installation. For benchmark scores, [run a held-out task in Minecraft](#run-one-held-out-task).
 
 <details>
-<summary><b>Controllers and communication</b></summary>
+<summary><b>Try four or eight builders and compare communication modes</b></summary>
 
-| Mode | Builders | Model calls per round | Communication |
-| --- | ---: | ---: | --- |
+```bash
+python3 -m masworld mas --agents 4 --rounds 2 --out runs/four
+python3 -m masworld mas --agents 8 --rounds 1 --out runs/eight
+```
+
+Each demo gives the team eight decisions in total. When you attach a model, the controller determines how many requests each round uses.
+
+| Controller | Builders | Calls per round | Communication |
+| :--- | ---: | ---: | :--- |
 | `sas` | 1 | 1 | Off |
-| `mas --agents N` | 2, 4 or 8 | N | Teammates receive messages next round |
+| `mas --agents N` | 2, 4 or 8 | N | Messages arrive next round |
 | `mas --agents N --no-messages` | 2, 4 or 8 | N | Messages off, handoffs enabled |
-| `mas --agents 2 --joint` | 2 | 1 | One controller, no messages |
+| `mas --agents 2 --joint` | 2 | 1 | One controller chooses both actions |
 
 Independent builders decide in parallel. Minecraft executes their actions in roster order, so two builders can compete for the same position. The joint controller requires a model and a custom budget. See the [round protocol](docs/protocol.md#one-team-round) and [action reference](docs/protocol.md#actions).
 
@@ -56,15 +60,27 @@ Independent builders decide in parallel. Minecraft executes their actions in ros
 
 ## Scoring
 
-**Block hit rate (BHR)** measures the fraction of target positions with the correct material and orientation where specified. **View hit rate (VHR)** measures how often the first visible material matches the blueprint, averaged equally over the top and four side views.
+The tower below looks complete from all five viewpoints even when **8,012 of its 11,284 blocks are missing**.
 
-![Tower, task 463. The 11,284 target blocks consist of 3,272 blocks visible in at least one of the five views and 8,012 hidden blocks.](docs/assets/five-views.webp)
+![Blueprint 463 split into 3,272 blocks visible from at least one viewpoint and 8,012 blocks hidden in all five views.](docs/assets/five-views.webp)
 
-The tower (task 463) can match all five views with **8,012 blocks missing**. Keeping only its visible shell gives **100% VHR and 29.00% BHR**. Across all 71 blueprints, this [geometry check](examples/visible_shell.py) gives 100% VHR and 44.96% mean BHR. The tower and the estate in the banner are rendered from [test blueprints](#data), independent of any model run.
+| Metric | What the observer checks | Tower shell alone |
+| :--- | :--- | ---: |
+| **Block hit rate (BHR)** | Correct material at each target position, including orientation when specified | **29.00%** |
+| **View hit rate (VHR)** | First visible material along each view ray, averaged equally over the top and four sides | **100%** |
+
+Keeping only the visible shell across all 71 blueprints gives **44.96% mean BHR** and **100% VHR**. This [geometry check](examples/visible_shell.py) uses the target blueprints directly. The tower (463) and the estate in the banner (468) both come from the [test split](#data).
 
 ## Team size and accuracy
 
-**With two hours to build**, teams of eight completed fewer rounds than teams of four and scored lower on both metrics. **With rounds matched**, doubling the team from four to eight raised VHR by 0.43 percentage points and BHR by 0.12 points, computed from the unrounded paired scores.
+**With two hours to build**, eight builders finished fewer rounds than four and scored lower on both metrics. **With rounds matched**, eight builders improved the exterior views more than the full structure.
+
+![Moving from four to eight builders changes BHR and VHR by −0.27 and −0.35 percentage points in two hours, and by +0.12 and +0.43 points at matched rounds.](docs/assets/scaling.svg)
+
+Each comparison covers **213 model–blueprint pairs** across Qwen4-Max, DeepSeek-V4-Pro and GLM-5.3. We compute paired differences before rounding. Matching rounds gives each builder the same number of turns, so eight builders still use twice as many model calls as four.
+
+<details>
+<summary><b>View all six conditions, mean rounds and scores</b></summary>
 
 | Budget | Builders | Mean rounds | BHR (%) | VHR (%) |
 | :--- | ---: | ---: | ---: | ---: |
@@ -75,26 +91,36 @@ The tower (task 463) can match all five views with **8,012 blocks missing**. Kee
 | Matched rounds | 4 | 82.93 | 2.48 | 4.15 |
 | Matched rounds | 8 | 82.93 | 2.60 | **4.59** |
 
-Each row averages the same **213 model–blueprint pairs** across Qwen4-Max, DeepSeek-V4-Pro and GLM-5.3. For each pair, the four- and eight-builder runs in the last two rows match the number of rounds completed by the two-builder reference. Matching rounds gives each builder the same number of decisions. An eight-builder team still makes twice as many model calls as a four-builder team.
+For each model and blueprint, the four- and eight-builder teams receive the round count of the corresponding two-builder reference. The references average 82.93 [team rounds](docs/protocol.md#budgets).
 
-Recompute these means offline from [1,278 archived records](masworld/assets/attribution.json). The [reproduction guide](docs/reproduction.md#1-recompute-archived-scores) explains coverage and time limits for the separate main-study report.
+</details>
+
+<details>
+<summary><b>Recompute the results and regenerate the chart offline</b></summary>
+
+From the repository root, use the [1,278 archived team-size records](masworld/assets/attribution.json) and the [plotting script](examples/plot_scaling.py). These commands use only Python.
 
 ```bash
 python3 -m masworld reproduce --table scaling
+python3 -m examples.plot_scaling > scaling.svg
 python3 -m masworld reproduce --table main
 ```
 
+The [reproduction guide](docs/reproduction.md#1-recompute-archived-scores) documents the separate main-study archive, including the time limits and task coverage of each group.
+
+</details>
+
 ## Data
 
-The [Hugging Face dataset](https://huggingface.co/datasets/YsTuT/MAS-World) includes **334,350 scored positions** across the evaluation tasks. The training tasks contain 2 to 12 blocks each.
+The [Hugging Face dataset](https://huggingface.co/datasets/YsTuT/MAS-World) contains **334,350 scored positions** across 71 test tasks. The separate training tasks involve 2 to 12 blocks each.
 
 | File | Rows | Contents |
 | :--- | ---: | :--- |
 | [test.parquet](https://huggingface.co/datasets/YsTuT/MAS-World/blob/main/test.parquet) | 71 | Blueprints 398–468, seeds, world offsets and round limits |
-| [sft.parquet](https://huggingface.co/datasets/YsTuT/MAS-World/blob/main/sft.parquet) | 3,540 | Joint action examples for two builders, split into 2,586 training and 954 validation rows |
+| [sft.parquet](https://huggingface.co/datasets/YsTuT/MAS-World/blob/main/sft.parquet) | 3,540 | Two-builder demonstrations, with 2,586 training and 954 validation rows |
 | [rl.parquet](https://huggingface.co/datasets/YsTuT/MAS-World/blob/main/rl.parquet) | 120 | Construction tasks for online reinforcement learning |
 
-From the repository root on macOS or Linux, install the data reader and verify the [pinned revision](https://huggingface.co/datasets/YsTuT/MAS-World/tree/42148cd181846a01fc6655b837a23bcd4cc8d41a).
+From the repository root on macOS or Linux, install the reader and verify the [pinned dataset](https://huggingface.co/datasets/YsTuT/MAS-World/tree/42148cd181846a01fc6655b837a23bcd4cc8d41a).
 
 ```bash
 python3 -m venv .venv
@@ -106,7 +132,7 @@ masworld inspect 468
 python examples/visible_shell.py
 ```
 
-For evaluation only, add `--split test` to both `data fetch` and `data verify`. The downloader checks each file's SHA-256 digest. Run [`python examples/training_data.py`](examples/training_data.py) with all three files to read a teacher action and its [training task](docs/protocol.md#training-data). The repository provides evaluation runners and data readers. It excludes training jobs and model weights.
+For evaluation only, add `--split test` to both `data fetch` and `data verify`. The downloader checks each file’s SHA-256 digest. With all three files, run [`python examples/training_data.py`](examples/training_data.py) to inspect a teacher action and its [training task](docs/protocol.md#training-data). This repository includes the evaluation runners and data readers. It excludes training jobs and model weights.
 
 ## Run Minecraft on an evaluation server
 
@@ -120,10 +146,10 @@ masworld mas --agents 2 --world minecraft --accept-eula \
 masworld rescore runs/minecraft-demo
 ```
 
-This runs the eight-block demo in survival mode with Mineflayer. The server listens on `127.0.0.1`. The runner removes the temporary world on exit. Expect eight matches from the observer.
+Two Mineflayer clients build the eight-block demo in survival mode. The server listens on `127.0.0.1` and the runner removes its temporary world on exit.
 
 <details>
-<summary><b>Check a test environment without calling a model</b></summary>
+<summary><b>Check the world and inventories without calling a model</b></summary>
 
 ```bash
 masworld plan --task 426 --agents 4 --paper-budget matched --model qwen4-max
@@ -134,11 +160,11 @@ The first command prints a plan. The second starts a disposable world and checks
 
 </details>
 
-**Version compatibility.** Vanilla 1.19.2 lacks 14 block names used by [16 of the 71 blueprints](docs/reproduction.md#the-16-affected-blueprints). These tasks still run. All 3,454 affected target positions remain in the denominator.
+**Block availability.** Vanilla 1.19.2 lacks 14 block names used by [16 of the 71 blueprints](docs/reproduction.md#the-16-affected-blueprints). These tasks still run. All 3,454 affected target positions remain in the denominator.
 
 ### Run one held-out task
 
-Point the runner at an OpenAI-compatible Chat Completions endpoint. The commands below request one action per builder. For a remote service, use HTTPS and supply `MASWORLD_API_KEY` through the environment. Remote calls may incur charges.
+Connect an OpenAI-compatible Chat Completions endpoint. The example below uses a local server and requests one action per builder on task 398. Remote services require HTTPS and `MASWORLD_API_KEY` in the environment and may incur charges. Local authentication uses `MASWORLD_LOCAL_KEY`. Keep credentials out of URLs, scripts and logs.
 
 ```bash
 export MASWORLD_BASE_URL="http://127.0.0.1:8000/v1"
@@ -151,53 +177,12 @@ masworld mas --agents 2 --task 398 --model "$MODEL" --accept-eula \
 masworld rescore runs/mas-398
 ```
 
-A test task defaults to Minecraft. Use `--world grid` for controller debugging. For full evaluations, follow the [benchmark sweep](docs/protocol.md#benchmark-runs) or the [archived budget profiles](docs/reproduction.md#3-generate-new-trajectories).
-
-<details>
-<summary><b>Compare time and round budgets on the scripted grid</b></summary>
-
-```bash
-# Equal wall time
-masworld mas --agents 4 --seconds 7200 --out runs/time4
-masworld mas --agents 8 --seconds 7200 --out runs/time8
-
-# Equal rounds per builder, using your own two-builder reference
-masworld mas --agents 2 --seconds 21600 --out runs/reference
-masworld mas --agents 4 --match runs/reference --out runs/match4
-masworld mas --agents 8 --match runs/reference --out runs/match8
-```
-
-One [team round](docs/protocol.md#budgets) gives each builder one decision. The scripted demo ends as soon as it completes the target in timed mode.
-
-</details>
-
-<details>
-<summary><b>Inspect traces and verify a score</b></summary>
-
-| Output | What to inspect |
+| Next step | Guide |
 | :--- | :--- |
-| `result.json` | Condition, completed rounds, calls, reported tokens and final scores |
-| `trace.jsonl` | Actions and feedback for each attempted round. Raw prompts and completions require `--trace-prompts` |
-| `world.json` | Terminal block snapshot for rescoring. Minecraft also saves `initial_world.json` |
-
-Use `masworld summarize runs/mas-398 --expected 71` to report coverage. Aggregate one condition at a time. Episodes without a terminal measurement stay out of the means. See the [scoring rules](docs/protocol.md#scoring).
-
-</details>
-
-<details>
-<summary><b>Implement and test a policy</b></summary>
-
-Start with the [policy interface](docs/protocol.md#writing-a-policy) and the [integration checks](docs/protocol.md#verification).
-
-```bash
-python -m pip install -e '.[reference,dev]'
-python -m pytest -q -m 'not live and not data'
-ruff check masworld tests examples
-ruff format --check masworld tests examples
-mypy masworld examples
-```
-
-</details>
+| Run all 71 tasks or match budgets to a two-builder run | [Benchmark runs](docs/protocol.md#benchmark-runs) |
+| Recreate the settings used for the paper | [Environment checks](docs/reproduction.md#2-verify-the-environment) · [New trajectories](docs/reproduction.md#3-generate-new-trajectories) |
+| Inspect actions, terminal blocks and coverage | [Audit files](docs/reproduction.md#audit-files) · [Scoring rules](docs/protocol.md#scoring) |
+| Add a model or test a controller | [Policy interface](docs/protocol.md#writing-a-policy) · [Tests](docs/protocol.md#verification) |
 
 ## Citation
 
@@ -215,4 +200,4 @@ To cite the evaluation software, include the version or commit used for your res
 
 ## License
 
-The code is available under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for attribution. Dataset and third-party terms apply separately. This independent research project is unaffiliated with Mojang or Microsoft.
+The code is available under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for attribution. Dataset and third-party terms apply separately. This independent project is unaffiliated with Mojang or Microsoft.

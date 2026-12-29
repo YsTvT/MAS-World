@@ -1,4 +1,6 @@
 import json
+import traceback
+from http.client import BadStatusLine
 from io import BytesIO
 from urllib.error import HTTPError, URLError
 
@@ -85,7 +87,7 @@ def test_remote_transport_no_key_in_artifacts(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "result", ["timeout", "http", "html", "too-large", "empty", "redirect", "echo"]
+    "result", ["timeout", "http", "bad-status", "html", "too-large", "empty", "redirect", "echo"]
 )
 def test_faults_do_not_store_provider_body(tmp_path, monkeypatch, result):
     key = "never-log-this"
@@ -98,6 +100,8 @@ def test_faults_do_not_store_provider_body(tmp_path, monkeypatch, result):
             raise ProviderError("redirect")
         if result == "http":
             raise HTTPError(req.full_url, 429, key, {}, BytesIO(key.encode()))
+        if result == "bad-status":
+            raise BadStatusLine(key)
         if result == "html":
             return BytesIO(b"<html>unavailable</html>")
         if result == "too-large":
@@ -117,7 +121,9 @@ def test_faults_do_not_store_provider_body(tmp_path, monkeypatch, result):
             tmp_path / "test",
         )
     assert key not in str(exc.value)
-    assert key not in (tmp_path / "test" / "result.json").read_text()
+    assert key not in "".join(traceback.format_exception(exc.value))
+    assert (tmp_path / "test" / "result.json").is_file()
+    assert all(key not in p.read_text() for p in (tmp_path / "test").iterdir())
 
 
 def test_alias_and_memory_boundaries():

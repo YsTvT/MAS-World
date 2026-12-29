@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="286" viewBox="0 0 880 286" role="img" aria-labelledby="title desc">
+<title>Score change from four to eight builders</title>
+<desc>Paired differences in percentage points. Bars left of zero indicate a lower mean score with eight builders. Bars right of zero indicate a higher score.</desc>
+<rect width="880" height="286" rx="12" fill="#f1f7fb"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="28" y="36" fill="#102943" font-size="22" font-weight="700" text-anchor="start">4 → 8 builders</text>
+<text x="562" y="35" fill="#47647d" font-size="17" font-weight="400" text-anchor="middle">Mean score change (percentage points)</text>
+<path d="M28 54H852 M28 153H852" stroke="#d0dfe9"/>
+<path d="M322 62V240" stroke="#d0dfe9" stroke-width="1"/>
+<text x="322" y="267" fill="#47647d" font-size="15" font-weight="400" text-anchor="middle">−0.50</text>
+<path d="M442 62V240" stroke="#d0dfe9" stroke-width="1"/>
+<text x="442" y="267" fill="#47647d" font-size="15" font-weight="400" text-anchor="middle">−0.25</text>
+<path d="M562 62V240" stroke="#7893aa" stroke-width="2"/>
+<text x="562" y="267" fill="#47647d" font-size="15" font-weight="400" text-anchor="middle">0</text>
+<path d="M682 62V240" stroke="#d0dfe9" stroke-width="1"/>
+<text x="682" y="267" fill="#47647d" font-size="15" font-weight="400" text-anchor="middle">+0.25</text>
+<path d="M802 62V240" stroke="#d0dfe9" stroke-width="1"/>
+<text x="802" y="267" fill="#47647d" font-size="15" font-weight="400" text-anchor="middle">+0.50</text>
+<text x="28" y="99" fill="#102943" font-size="19" font-weight="700" text-anchor="start">Two hours</text>
+<text x="28" y="124" fill="#47647d" font-size="15" font-weight="400" text-anchor="start">26.75 → 19.46 mean rounds</text>
+<text x="241" y="91" fill="#285ca3" font-size="16" font-weight="700" text-anchor="start">BHR</text>
+<rect x="432.4" y="75" width="129.60" height="20" rx="2" fill="#285ca3"/>
+<text x="423.4" y="91" fill="#102943" font-size="18" font-weight="700" text-anchor="end">−0.27</text>
+<text x="241" y="127" fill="#007d77" font-size="16" font-weight="700" text-anchor="start">VHR</text>
+<rect x="394.0" y="111" width="168.00" height="20" rx="2" fill="#007d77"/>
+<text x="385.0" y="127" fill="#102943" font-size="18" font-weight="700" text-anchor="end">−0.35</text>
+<text x="28" y="198" fill="#102943" font-size="19" font-weight="700" text-anchor="start">Matched rounds</text>
+<text x="28" y="223" fill="#47647d" font-size="15" font-weight="400" text-anchor="start">82.93 → 82.93 mean rounds</text>
+<text x="241" y="190" fill="#285ca3" font-size="16" font-weight="700" text-anchor="start">BHR</text>
+<rect x="562" y="174" width="57.60" height="20" rx="2" fill="#285ca3"/>
+<text x="628.6" y="190" fill="#102943" font-size="18" font-weight="700" text-anchor="start">+0.12</text>
+<text x="241" y="226" fill="#007d77" font-size="16" font-weight="700" text-anchor="start">VHR</text>
+<rect x="562" y="210" width="206.40" height="20" rx="2" fill="#007d77"/>
+<text x="777.4" y="226" fill="#102943" font-size="18" font-weight="700" text-anchor="start">+0.43</text>
+</g>
+</svg>

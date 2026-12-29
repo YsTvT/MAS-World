@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from examples.plot_scaling import figure
 from masworld import tokenizer
 from masworld.actions import split_joint
 from masworld.campaign import CampaignChat, fit_views, remember
@@ -23,6 +24,11 @@ from masworld.runner import Budget, matched_budget, run
 from masworld.tasks import NAMES, demo
 
 URL = "http://127.0.0.1:12345/v1"
+
+
+def test_readme_figure_matches_archive():
+    chart = Path(__file__).parents[1] / "docs" / "assets" / "scaling.svg"
+    assert chart.read_text(encoding="utf-8") == figure() + "\n"
 
 
 def test_start_diff_and_goal_mismatch(tmp_path):

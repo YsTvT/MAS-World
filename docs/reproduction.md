@@ -1,6 +1,6 @@
 # Reproducing MAS-World
 
-[Quick start](../README.md) · [Evaluation protocol](protocol.md) · [中文教程](guide.zh-CN.md) · [Hugging Face](https://huggingface.co/datasets/YsTuT/MAS-World)
+[Quick start](../README.md#quick-start) · [Evaluation protocol](protocol.md) · [Team size and accuracy](../README.md#team-size-and-accuracy) · [Hugging Face](https://huggingface.co/datasets/YsTuT/MAS-World)
 
 There are three separate checks. The first recovers the reported means without a game or a model. The second verifies what each builder sees when the game starts. The third creates new trajectories. Use a server with enough memory for Java and Node for the last two.
 
