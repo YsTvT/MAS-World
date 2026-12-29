@@ -44,7 +44,7 @@ masworld plan --task 426 --agents 8 --model qwen4-max --paper-budget matched
 
 `reproduce --data data` verifies all 71 goal fingerprints and seeds, the 284 task–roster inventory layouts, and all 1,278 staging selections. `plan` displays the requested budget and spawn points. Neither command starts a model or a game server.
 
-**Server and world.** Supply a vanilla Minecraft Java Edition 1.19.2 server JAR with SHA-256 `b26727069ef5f61c704add9a378ac90e3d271fd7876c0bd3dcfbe9fd0bec4d96`. Use Java 17, Node.js 22 or later and the committed npm lockfile. The original game seed is `4213952144157480275`. Each task also carries its own evaluation seed. The two seeds have different purposes.
+**Server and world.** Supply the vanilla Minecraft Java Edition 1.19.2 server JAR. Before starting the server, the runner checks that the file matches the build used in the study. Use Java 17, Node.js 22 or later and the committed npm lockfile. The original game seed is `4213952144157480275`. Each task also carries its own evaluation seed. The two seeds have different purposes.
 
 | World source in `result.json` | How to select it | What is restored |
 | --- | --- | --- |

@@ -75,8 +75,6 @@ Keeping only the visible shell across all 71 blueprints gives **44.96% mean BHR*
 
 **With two hours to build**, eight builders finished fewer rounds than four and scored lower on both metrics. **With rounds matched**, eight builders improved the exterior views more than the full structure.
 
-![Moving from four to eight builders changes BHR and VHR by −0.27 and −0.35 percentage points in two hours, and by +0.12 and +0.43 points at matched rounds.](docs/assets/scaling.svg)
-
 Each comparison covers **213 model–blueprint pairs** across Qwen4-Max, DeepSeek-V4-Pro and GLM-5.3. We compute paired differences before rounding. Matching rounds gives each builder the same number of turns, so eight builders still use twice as many model calls as four.
 
 <details>
@@ -96,13 +94,12 @@ For each model and blueprint, the four- and eight-builder teams receive the roun
 </details>
 
 <details>
-<summary><b>Recompute the results and regenerate the chart offline</b></summary>
+<summary><b>Recompute the results offline</b></summary>
 
-From the repository root, use the [1,278 archived team-size records](masworld/assets/attribution.json) and the [plotting script](examples/plot_scaling.py). These commands use only Python.
+Run these commands from the repository root to recompute the team-size results from [1,278 archived records](masworld/assets/attribution.json) and the main results from a [separate archive](masworld/assets/main.json). Both commands use only Python.
 
 ```bash
 python3 -m masworld reproduce --table scaling
-python3 -m examples.plot_scaling > scaling.svg
 python3 -m masworld reproduce --table main
 ```
 
@@ -132,7 +129,7 @@ masworld inspect 468
 python examples/visible_shell.py
 ```
 
-For evaluation only, add `--split test` to both `data fetch` and `data verify`. The downloader checks each file’s SHA-256 digest. With all three files, run [`python examples/training_data.py`](examples/training_data.py) to inspect a teacher action and its [training task](docs/protocol.md#training-data). This repository includes the evaluation runners and data readers. It excludes training jobs and model weights.
+For evaluation only, add `--split test` to both `data fetch` and `data verify`. The downloader checks that each file matches the published dataset. With all three files, run [`python examples/training_data.py`](examples/training_data.py) to inspect a teacher action and its [training task](docs/protocol.md#training-data). This repository includes the evaluation runners and data readers. It excludes training jobs and model weights.
 
 ## Run Minecraft on an evaluation server
 

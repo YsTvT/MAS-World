@@ -5,7 +5,9 @@ import json
 import os
 from dataclasses import replace
 from io import BytesIO
+from itertools import pairwise
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -26,9 +28,16 @@ from masworld.tasks import NAMES, demo
 URL = "http://127.0.0.1:12345/v1"
 
 
-def test_readme_figure_matches_archive():
-    chart = Path(__file__).parents[1] / "docs" / "assets" / "scaling.svg"
-    assert chart.read_text(encoding="utf-8") == figure() + "\n"
+def test_scaling_example_matches_archive():
+    svg = ElementTree.fromstring(figure())
+    labels = [node.text for node in svg.findall(".//{http://www.w3.org/2000/svg}text")]
+    changes = [(a, b) for a, b in pairwise(labels) if a in ("BHR", "VHR")]
+    assert changes == [
+        ("BHR", "−0.27"),
+        ("VHR", "−0.35"),
+        ("BHR", "+0.12"),
+        ("VHR", "+0.43"),
+    ]
 
 
 def test_start_diff_and_goal_mismatch(tmp_path):
