@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 34" width="112" height="34" role="img" aria-label="中文教程">
+  <rect x=".5" y=".5" width="111" height="33" rx="7" fill="#112942" stroke="#34506a"/>
+  <g transform="translate(11.5 7.5) scale(.79)" color="#acc4ff" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C9 4 6 3 2 4v15c4-1 7 0 10 2 3-2 6-3 10-2V4c-4-1-7 0-10 2zm0 0v15"/></g>
+  <text x="38" y="22" font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, sans-serif" font-size="14" font-weight="600" fill="#f5fbff">中文教程</text>
+</svg>

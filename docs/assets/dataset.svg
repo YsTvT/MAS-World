@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 143 34" width="143" height="34" role="img" aria-label="Hugging Face">
+  <rect x=".5" y=".5" width="142" height="33" rx="7" fill="#112942" stroke="#34506a"/>
+  <g transform="translate(11.5 7.5) scale(.79)" color="#ffda78" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.8" rx="8.1" ry="3.2"/><path d="M3.9 5.8v12.4c0 1.8 3.6 3.2 8.1 3.2s8.1-1.4 8.1-3.2V5.8M3.9 12c0 1.8 3.6 3.2 8.1 3.2s8.1-1.4 8.1-3.2"/></g>
+  <text x="38" y="22" font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, sans-serif" font-size="14" font-weight="600" fill="#f5fbff">Hugging Face</text>
+</svg>

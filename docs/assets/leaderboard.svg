@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 139 34" width="139" height="34" role="img" aria-label="Leaderboard">
+  <rect x=".5" y=".5" width="138" height="33" rx="7" fill="#112942" stroke="#34506a"/>
+  <g transform="translate(11.5 7.5) scale(.79)" color="#6ce1be" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v5c0 4-2.8 7-6 7s-6-3-6-7zM6 5H2v2a5 5 0 0 0 5 5m11-7h4v2a5 5 0 0 1-5 5M12 15v5M7.5 21h9"/></g>
+  <text x="38" y="22" font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, sans-serif" font-size="14" font-weight="600" fill="#f5fbff">Leaderboard</text>
+</svg>

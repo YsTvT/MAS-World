@@ -1,10 +1,12 @@
+[![MAS-World，封面为第 468 号庄园蓝图，包含 31,626 个计分方块。](assets/mas-world.webp)](https://masbench-project.netlify.app/)
+
 # MAS-World 中文使用教程
 
-[项目首页](https://masbench-project.netlify.app/) · [Hugging Face 数据](https://huggingface.co/datasets/YsTuT/MAS-World) · [英文 README](../README.md) · [评测协议](protocol.md)
+[英文首页](../README.md) · [数据集](https://huggingface.co/datasets/YsTuT/MAS-World) · [排行榜](https://masbench-project.netlify.app/#leaderboard) · [演示](https://masbench-project.netlify.app/#demos) · [评测协议](protocol.md) · [复现指南](reproduction.md)
 
 MAS-World 让智能体在同一个 Minecraft 世界里按蓝图建造。单智能体链路（SAS）只有一名建造者，关闭通信。多智能体链路（MAS）支持 2、4、8 名建造者，每名建造者拥有独立记忆，分别请求模型并执行自己的动作。独立观察者从游戏里读取最终世界并评分。
 
-第一次使用，建议依次运行小例子、下载数据、验证真实游戏环境，最后再接入模型。下列命令适用于 macOS 和 Linux。每个 `--out` 目录只能创建一次，重复运行时请换一个目录名。
+首次使用可以先跑[八方块示例](#1-先用-python-验证两条链路)。如果只想核对论文数据，直接[离线复算](#复算已归档成绩)即可。下列命令适用于 macOS 和 Linux。每个 `--out` 目录只能创建一次，重复运行时请换一个目录名。
 
 ## 1. 先用 Python 验证两条链路
 
@@ -24,7 +26,7 @@ python3 -m masworld rescore runs/pair
 
 ### 复算已归档成绩
 
-在仓库根目录运行下面两条命令。只需要 Python，无需启动 Minecraft 或调用模型。
+在仓库根目录运行下面两条命令，即可核对[团队规模实验结果](../README.md#team-size-and-accuracy)与主实验归档。只需要 Python，无需启动 Minecraft 或调用模型。
 
 ```bash
 python3 -m masworld reproduce --table scaling
@@ -191,6 +193,10 @@ python examples/sweep.py --first 398 --last 400 --root runs/batch4 \
 脚本会在发出第一个模型请求前检查整批参考结果。重复运行同一命令会核对已有条件并复算终局快照。遇到中断目录时会停止，请保留原目录并将它移出本批结果，再重跑。脚本从缺少的任务开始，不能恢复到某个 Minecraft 回合中间。批量跑 SAS 时，`--` 后改为 `sas --model "$MODEL" --seconds 7200 --accept-eula`。
 
 ## 7. 查看与复算结果
+
+![第 463 号塔楼的 11,284 个目标方块中，3,272 个可从至少一个视角看到，另有 8,012 个从五个视角都看不到。](assets/five-views.webp)
+
+以第 463 号塔楼为例，只保留五个视角中能看到的 3,272 个方块，外观仍可得到 **100% VHR**，但逐块检查只有 **29.00% BHR**。这是根据蓝图坐标计算的几何示例。运行 [`python examples/visible_shell.py`](../examples/visible_shell.py) 可查看全部 71 个任务的平均值。
 
 ```bash
 masworld rescore runs/mas-398
